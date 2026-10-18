@@ -1,0 +1,23 @@
+from app.services.security import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    decode_access_token,
+)
+from app.services.auth_service import (
+    register_user,
+    authenticate_user,
+    get_user_by_email,
+    get_user_by_id,
+)
+
+__all__ = [
+    "hash_password",
+    "verify_password",
+    "create_access_token",
+    "decode_access_token",
+    "register_user",
+    "authenticate_user",
+    "get_user_by_email",
+    "get_user_by_id",
+]

@@ -1,0 +1,80 @@
+from fastapi import APIRouter, Depends, status
+from sqlalchemy.orm import Session
+
+from app.database.connection import get_db
+from app.models.user import User
+from app.routers.deps import get_current_user
+from app.schemas.auth import (
+    TokenResponse,
+    UserLoginRequest,
+    UserRegisterRequest,
+    UserResponse,
+)
+from app.services.auth_service import authenticate_user, register_user
+
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+@router.post(
+    "/register",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Register a new user",
+    description="Registers a new user account with hashed password and checks for existing email.",
+)
+def register(
+    request: UserRegisterRequest,
+    db: Session = Depends(get_db),
+):
+    user = register_user(db, request)
+    return user
+
+
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="User login",
+    description="Authenticates user credentials and issues a signed JWT access token.",
+)
+def login(
+    request: UserLoginRequest,
+    db: Session = Depends(get_db),
+):
+    user, access_token = authenticate_user(db, request)
+    return TokenResponse(
+        access_token=access_token,
+        token_type="bearer",
+        user=user,
+    )
+
+
+@router.get(
+    "/me",
+    response_model=UserResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get current user",
+    description="Protected endpoint that returns the profile of the authenticated user.",
+)
+def get_me(
+    current_user: User = Depends(get_current_user),
+):
+    return current_user
+
+
+@router.get(
+    "/protected-test",
+    status_code=status.HTTP_200_OK,
+    summary="Test protected API",
+    description="Verifies that the request has a valid Bearer token.",
+)
+def protected_test(
+    current_user: User = Depends(get_current_user),
+):
+    return {
+        "status": "success",
+        "message": f"Hello {current_user.name}, you have accessed a protected endpoint!",
+        "user_id": current_user.id,
+        "email": current_user.email,
+        "role": current_user.role,
+    }
