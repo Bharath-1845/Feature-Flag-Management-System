@@ -1,0 +1,118 @@
+from typing import List, Optional
+from fastapi import APIRouter, Depends, Path, Query, status
+from sqlalchemy.orm import Session
+
+from app.database.connection import get_db
+from app.models.user import User
+from app.routers.deps import get_current_user
+from app.schemas.flag import FlagCreate, FlagResponse, FlagUpdate
+from app.services.flag_service import (
+    create_flag,
+    delete_flag,
+    get_flag_by_id,
+    get_flags,
+    update_flag,
+)
+
+router = APIRouter(prefix="/flags", tags=["Feature Flags"])
+
+
+@router.post(
+    "",
+    response_model=FlagResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a feature flag",
+    description="Creates a new feature flag in a specific environment with type and value validation.",
+)
+def create_feature_flag(
+    flag_in: FlagCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a new feature flag (requires JWT Bearer authentication)."""
+    return create_flag(db=db, flag_in=flag_in, current_user_id=current_user.id)
+
+
+@router.get(
+    "",
+    response_model=List[FlagResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Retrieve all feature flags",
+    description="Retrieves a list of feature flags with optional filtering by environment, enabled state, type, or search term.",
+)
+def list_feature_flags(
+    environment_id: Optional[int] = Query(
+        None, description="Filter flags by environment ID"
+    ),
+    enabled: Optional[bool] = Query(
+        None, description="Filter flags by enabled/disabled status"
+    ),
+    flag_type: Optional[str] = Query(
+        None, description="Filter flags by data type (boolean, string, number, json)"
+    ),
+    search: Optional[str] = Query(
+        None, description="Search keyword matching key, description, or owner team"
+    ),
+    skip: int = Query(0, ge=0, description="Number of items to skip (offset)"),
+    limit: int = Query(100, ge=1, le=500, description="Maximum number of items to return"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Retrieve all feature flags (requires JWT Bearer authentication)."""
+    return get_flags(
+        db=db,
+        environment_id=environment_id,
+        enabled=enabled,
+        flag_type=flag_type,
+        search=search,
+        skip=skip,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/{flag_id}",
+    response_model=FlagResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Retrieve a specific flag",
+    description="Retrieves full configuration details of a specific feature flag by ID.",
+)
+def retrieve_feature_flag(
+    flag_id: int = Path(..., gt=0, description="Unique primary ID of the flag"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Retrieve a specific flag by ID (requires JWT Bearer authentication)."""
+    return get_flag_by_id(db=db, flag_id=flag_id)
+
+
+@router.put(
+    "/{flag_id}",
+    response_model=FlagResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update flag configuration",
+    description="Updates one or more configuration fields of a feature flag with data validation.",
+)
+def update_feature_flag(
+    flag_in: FlagUpdate,
+    flag_id: int = Path(..., gt=0, description="Unique primary ID of the flag to update"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Update flag configuration (requires JWT Bearer authentication)."""
+    return update_flag(db=db, flag_id=flag_id, flag_in=flag_in)
+
+
+@router.delete(
+    "/{flag_id}",
+    status_code=status.HTTP_200_OK,
+    summary="Delete a feature flag",
+    description="Deletes a feature flag from the database by its ID.",
+)
+def delete_feature_flag(
+    flag_id: int = Path(..., gt=0, description="Unique primary ID of the flag to delete"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Delete a feature flag (requires JWT Bearer authentication)."""
+    return delete_flag(db=db, flag_id=flag_id)

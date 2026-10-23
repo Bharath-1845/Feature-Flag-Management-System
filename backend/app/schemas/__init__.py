@@ -5,6 +5,12 @@ from app.schemas.auth import (
     TokenResponse,
     TokenPayload,
 )
+from app.schemas.flag import (
+    FlagCreate,
+    FlagUpdate,
+    FlagResponse,
+    FlagType,
+)
 
 __all__ = [
     "UserRegisterRequest",
@@ -12,4 +18,8 @@ __all__ = [
     "UserResponse",
     "TokenResponse",
     "TokenPayload",
+    "FlagCreate",
+    "FlagUpdate",
+    "FlagResponse",
+    "FlagType",
 ]

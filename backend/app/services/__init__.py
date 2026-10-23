@@ -10,6 +10,13 @@ from app.services.auth_service import (
     get_user_by_email,
     get_user_by_id,
 )
+from app.services.flag_service import (
+    create_flag,
+    get_flags,
+    get_flag_by_id,
+    update_flag,
+    delete_flag,
+)
 
 __all__ = [
     "hash_password",
@@ -20,4 +27,9 @@ __all__ = [
     "authenticate_user",
     "get_user_by_email",
     "get_user_by_id",
+    "create_flag",
+    "get_flags",
+    "get_flag_by_id",
+    "update_flag",
+    "delete_flag",
 ]
