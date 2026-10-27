@@ -136,14 +136,48 @@ async function loadEnvironments() {
   }
 }
 
+async function createEnvironmentApi(name, description) {
+  try {
+    const newEnv = await apiRequest('/api/v1/environments', {
+      method: 'POST',
+      body: JSON.stringify({ name, description }),
+    });
+    showToast(`Environment '${newEnv.name}' created successfully!`, 'success');
+    await loadEnvironments();
+    state.currentEnvId = newEnv.id;
+    await loadFlags();
+    renderApp();
+    openModal('manageEnvs');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function deleteEnvironmentApi(envId, envName) {
+  try {
+    const res = await apiRequest(`/api/v1/environments/${envId}`, {
+      method: 'DELETE',
+    });
+    showToast(res.message || `Environment '${envName}' deleted.`, 'success');
+    await loadEnvironments();
+    if (state.currentEnvId === envId) {
+      state.currentEnvId = state.environments[0]?.id || 1;
+    }
+    await loadFlags();
+    renderApp();
+    openModal('manageEnvs');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
 async function loadFlags() {
   if (!state.token) {
     state.flags = [];
     return;
   }
   try {
-    let query = `/api/v1/flags?skip=0&limit=200`;
-    if (state.currentEnvId) query += `&environment_id=${state.currentEnvId}`;
+    let query = `/api/v1/environments/${state.currentEnvId}/flags?skip=0&limit=200`;
     if (state.statusFilter === 'enabled') query += `&enabled=true`;
     if (state.statusFilter === 'disabled') query += `&enabled=false`;
     if (state.typeFilter !== 'all') query += `&flag_type=${state.typeFilter}`;
@@ -351,11 +385,14 @@ function renderNavbar() {
         </div>
 
         <div class="nav-actions">
-          <div class="env-selector-wrap">
+          <div class="env-selector-wrap" style="display: flex; align-items: center; gap: 0.5rem;">
             <span class="env-selector-label">Env:</span>
             <select class="env-select" id="env-selector">
               ${envOptions}
             </select>
+            <button class="btn btn-secondary btn-sm" id="btn-open-manage-envs" title="Manage Environments" style="padding: 0.35rem 0.65rem; font-size: 0.8rem; display: flex; align-items: center; gap: 0.35rem;">
+              <span>🌐</span> Manage Envs
+            </button>
           </div>
           ${authSection}
         </div>
@@ -602,11 +639,88 @@ function renderModals() {
     case 'snippet':
       content = renderSnippetModal(state.selectedFlag);
       break;
+    case 'manageEnvs':
+      content = renderManageEnvsModal();
+      break;
   }
 
   backdrop.innerHTML = `<div class="modal-container">${content}</div>`;
   requestAnimationFrame(() => backdrop.classList.add('open'));
   attachModalListeners();
+}
+
+function renderManageEnvsModal() {
+  const envList = state.environments
+    .map((e) => {
+      const isCurrent = e.id === state.currentEnvId;
+      const flagsCount = e.flags_count !== undefined ? e.flags_count : (state.flags.filter(f => f.environment_id === e.id).length);
+      return `
+        <div class="env-list-card" style="display: flex; align-items: center; justify-content: space-between; padding: 0.85rem 1rem; border-radius: var(--radius-md); border: 1px solid var(--border-color); background: var(--bg-card); margin-bottom: 0.75rem;">
+          <div style="display: flex; flex-direction: column; gap: 0.2rem;">
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+              <strong style="color: var(--text-main); font-size: 0.95rem;">${escapeHtml(e.name)}</strong>
+              ${isCurrent ? `<span style="font-size: 0.7rem; padding: 0.15rem 0.5rem; background: rgba(16, 185, 129, 0.15); color: var(--emerald); border-radius: 999px; font-weight: 600;">● Active</span>` : ''}
+              <span style="font-size: 0.72rem; padding: 0.15rem 0.5rem; background: rgba(59, 130, 246, 0.12); color: var(--accent-cyan); border-radius: 999px; font-weight: 500;">
+                ${flagsCount} flag${flagsCount === 1 ? '' : 's'}
+              </span>
+            </div>
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin: 0;">${escapeHtml(e.description || 'No description provided.')}</p>
+          </div>
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            ${
+              !isCurrent
+                ? `<button class="btn btn-secondary btn-sm btn-switch-env-btn" data-env-id="${e.id}">Switch</button>`
+                : ''
+            }
+            <button class="btn btn-danger btn-sm btn-delete-env-btn" data-env-id="${e.id}" data-env-name="${escapeHtml(e.name)}" title="Delete environment (safeguarded if flags exist)">
+              🗑️
+            </button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="modal-header">
+      <div style="display: flex; align-items: center; gap: 0.5rem;">
+        <span style="font-size: 1.25rem;">🌐</span>
+        <h3 class="modal-title">Environment Management (FreshKart)</h3>
+      </div>
+      <button class="btn btn-ghost btn-icon modal-close-btn">✕</button>
+    </div>
+    <div class="modal-body" style="max-height: 75vh; overflow-y: auto;">
+      <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">
+        Manage deployment environments and associate feature flags with their respective environments (Development, Staging, Production).
+      </p>
+
+      <div style="margin-bottom: 1.5rem;">
+        <label class="form-label" style="font-size: 0.85rem; margin-bottom: 0.5rem;">Available Environments (${state.environments.length})</label>
+        <div>${envList}</div>
+      </div>
+
+      <div style="border-top: 1px solid var(--border-color); padding-top: 1.25rem;">
+        <h4 style="font-size: 0.95rem; color: var(--text-main); margin-bottom: 0.75rem;">+ Create New Environment</h4>
+        <form id="create-env-form">
+          <div class="form-group" style="margin-bottom: 0.85rem;">
+            <label class="form-label">Environment Name <span class="required">*</span></label>
+            <input type="text" id="new-env-name" class="form-input" required placeholder="e.g. Staging, Production, QA-India" pattern="^[a-zA-Z0-9_\\-\\s]+$" />
+            <div class="form-hint">Unique environment identifier name.</div>
+          </div>
+          <div class="form-group" style="margin-bottom: 0.85rem;">
+            <label class="form-label">Description</label>
+            <input type="text" id="new-env-desc" class="form-input" placeholder="e.g. Pre-release validation for FreshKart" />
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm" style="display: flex; align-items: center; gap: 0.4rem;">
+            <span>+</span> Create Environment
+          </button>
+        </form>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary modal-close-btn">Close</button>
+    </div>
+  `;
 }
 
 function renderLoginModal() {
@@ -940,6 +1054,36 @@ function attachModalListeners() {
     if (e.target === backdrop) closeModal();
   });
 
+  // Handle Manage Envs modal events
+  const createEnvForm = document.getElementById('create-env-form');
+  if (createEnvForm) {
+    createEnvForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = document.getElementById('new-env-name').value.trim();
+      const desc = document.getElementById('new-env-desc').value.trim();
+      await createEnvironmentApi(name, desc);
+    });
+  }
+
+  backdrop.querySelectorAll('.btn-switch-env-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const envId = parseInt(btn.dataset.envId, 10);
+      state.currentEnvId = envId;
+      await loadFlags();
+      renderApp();
+      closeModal();
+      showToast(`Switched active environment to '${state.environments.find(e => e.id === envId)?.name}'.`, 'info');
+    });
+  });
+
+  backdrop.querySelectorAll('.btn-delete-env-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const envId = parseInt(btn.dataset.envId, 10);
+      const envName = btn.dataset.envName;
+      await deleteEnvironmentApi(envId, envName);
+    });
+  });
+
   // Auth Modal Tabs
   const signinTab = document.getElementById('tab-btn-signin');
   const signupTab = document.getElementById('tab-btn-signup');
@@ -1124,6 +1268,18 @@ function attachMainEventListeners() {
       state.currentEnvId = parseInt(e.target.value, 10);
       await loadFlags();
       renderApp();
+    });
+  }
+
+  // Manage Environments trigger
+  const manageEnvsBtn = document.getElementById('btn-open-manage-envs');
+  if (manageEnvsBtn) {
+    manageEnvsBtn.addEventListener('click', () => {
+      if (!state.token) {
+        openModal('login');
+      } else {
+        openModal('manageEnvs');
+      }
     });
   }
 

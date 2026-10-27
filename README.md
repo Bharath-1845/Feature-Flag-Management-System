@@ -8,7 +8,9 @@ A web-based Feature Flag Management System with dynamic runtime evaluation, mult
 
 - **Week 1 — Project Setup & Database Foundations**: Setup FastAPI, SQLAlchemy 2.0, Alembic migrations, PostgreSQL schema with 9 tables (`users`, `environments`, `flags`, `flag_versions`, `user_groups`, `user_group_memberships`, `targeting_rules`, `audit_log`, `evaluation_stats`).
 - **Week 2 — Authentication System**: User registration, login, bcrypt password hashing, JWT Bearer token generation, and role-based protection.
-- **Week 3 — Feature Flag Management APIs (Current Milestone)**: Fully authenticated, robust CRUD APIs for feature flags and environments stored in PostgreSQL with strict input validation, type matching, duplicate key rejection, and automated test coverage.
+- **Week 3 — Feature Flag Management APIs**: Fully authenticated, robust CRUD APIs for feature flags and environments stored in PostgreSQL with strict input validation, type matching, duplicate key rejection, and automated test coverage.
+- **Week 4 — Environment Management APIs (Current Milestone)**: Multi-environment management system for FreshKart (Development for building/testing, Staging for pre-release validation, Production for real customers). Features 6 authenticated REST endpoints, foreign key association with feature flags (`flags.environment_id -> environments.id`), name uniqueness validation, deletion protection against environments with active flags, flag retrieval per environment, and automated verification.
+
 
 ---
 
@@ -352,4 +354,284 @@ All 11 verification suites in `backend/verify_week_3.py` pass with 100% complian
 ================================================================================
    ALL WEEK 3 FEATURE FLAG MANAGEMENT API CHECKS PASSED (100% SUCCESS)
 ================================================================================
+```
+
+---
+
+## 🌐 Week 4: Environment Management APIs & Association with Feature Flags
+
+FreshKart uses isolated environments across the software release lifecycle:
+- **Development**: For local building and unit testing
+- **Staging**: For pre-release validation, QA, and integration testing
+- **Production**: For serving real customers
+
+Admins can manage environments dynamically and retrieve all associated feature flags per environment.
+
+### API Endpoints Summary
+
+| Method | Endpoint | Purpose | Status Codes |
+|---|---|---|---|
+| **POST** | `/api/v1/environments` | Create an environment | `201 Created`, `401 Unauthorized`, `409 Conflict`, `422 Unprocessable` |
+| **GET** | `/api/v1/environments` | Retrieve all environments | `200 OK`, `401 Unauthorized` |
+| **GET** | `/api/v1/environments/{environment_id}` | Retrieve one environment | `200 OK`, `401 Unauthorized`, `404 Not Found` |
+| **PUT** | `/api/v1/environments/{environment_id}` | Update environment details | `200 OK`, `400 Bad Request`, `401 Unauthorized`, `404 Not Found`, `409 Conflict` |
+| **DELETE** | `/api/v1/environments/{environment_id}` | Delete an environment when safe | `200 OK`, `400 Bad Request` (referenced by flags), `401 Unauthorized`, `404 Not Found` |
+| **GET** | `/api/v1/environments/{environment_id}/flags` | Retrieve flags for an environment | `200 OK`, `401 Unauthorized`, `404 Not Found` |
+
+---
+
+### Detailed Endpoint Specifications & Payloads
+
+#### 1. Create Environment (`POST /api/v1/environments`)
+Creates a new deployment environment with unique name validation and character pattern enforcement.
+
+##### Request Payload:
+```json
+{
+  "name": "Staging",
+  "description": "FreshKart pre-release validation and integration testing environment"
+}
+```
+
+##### Success Response (`201 Created`):
+```json
+{
+  "id": 2,
+  "name": "Staging",
+  "description": "FreshKart pre-release validation and integration testing environment",
+  "created_at": "2026-10-27T04:17:54.601283Z",
+  "flags_count": 0
+}
+```
+
+---
+
+#### 2. Retrieve All Environments (`GET /api/v1/environments`)
+Retrieves all environments along with the live count of associated feature flags (`flags_count`), with optional keyword search and pagination.
+
+##### Example Request:
+```http
+GET /api/v1/environments?search=Staging HTTP/1.1
+Authorization: Bearer <your_jwt_token>
+```
+
+##### Success Response (`200 OK`):
+```json
+[
+  {
+    "id": 1,
+    "name": "Development",
+    "description": "Default local environment",
+    "created_at": "2026-10-12T19:15:00Z",
+    "flags_count": 5
+  },
+  {
+    "id": 2,
+    "name": "Staging",
+    "description": "FreshKart pre-release validation environment",
+    "created_at": "2026-10-27T04:17:54Z",
+    "flags_count": 3
+  }
+]
+```
+
+---
+
+#### 3. Retrieve One Environment (`GET /api/v1/environments/{environment_id}`)
+Fetches full details and associated flags count for a single environment.
+
+##### Success Response (`200 OK`):
+```json
+{
+  "id": 2,
+  "name": "Staging",
+  "description": "FreshKart pre-release validation environment",
+  "created_at": "2026-10-27T04:17:54Z",
+  "flags_count": 3
+}
+```
+
+---
+
+#### 4. Update Environment (`PUT /api/v1/environments/{environment_id}`)
+Updates the name or description of an existing environment with collision protection.
+
+##### Request Payload:
+```json
+{
+  "name": "Staging-QA",
+  "description": "Updated description for FreshKart staging & QA cluster"
+}
+```
+
+##### Success Response (`200 OK`):
+```json
+{
+  "id": 2,
+  "name": "Staging-QA",
+  "description": "Updated description for FreshKart staging & QA cluster",
+  "created_at": "2026-10-27T04:17:54Z",
+  "flags_count": 3
+}
+```
+
+---
+
+#### 5. Delete Environment When Safe (`DELETE /api/v1/environments/{environment_id}`)
+Safely deletes an environment. **Crucial Safeguard**: Rejects deletion if feature flags reference this environment (`400 Bad Request`), preventing orphaned flags!
+
+##### Rejection Error Response (When Flags Exist):
+```json
+{
+  "detail": "Cannot delete environment 'Staging' (ID: 2) because it contains 3 associated feature flag(s). Please delete or reassign the flags first."
+}
+```
+
+##### Success Response (When Safe / Empty):
+```json
+{
+  "success": true,
+  "message": "Environment 'Staging' (ID: 2) deleted successfully.",
+  "deleted_environment_id": 2
+}
+```
+
+---
+
+#### 6. Retrieve Flags for Environment (`GET /api/v1/environments/{environment_id}/flags`)
+Retrieves all feature flags associated with a specific environment via the foreign key relationship `flags.environment_id -> environments.id`. Supports optional filtering by `enabled`, `flag_type`, `search`, and pagination.
+
+##### Example Request:
+```http
+GET /api/v1/environments/2/flags?enabled=true HTTP/1.1
+Authorization: Bearer <your_jwt_token>
+```
+
+##### Success Response (`200 OK`):
+```json
+[
+  {
+    "id": 23,
+    "environment_id": 2,
+    "key": "express_checkout",
+    "type": "boolean",
+    "default_value": true,
+    "enabled": true,
+    "description": "Enables 1-click express checkout for customers",
+    "owner_team": "Payments",
+    "created_by": 20,
+    "created_at": "2026-10-27T04:18:00Z",
+    "updated_at": "2026-10-27T04:18:00Z"
+  }
+]
+```
+
+---
+
+## 🗄️ Database Relationships & Foreign Key Integrity
+
+The foreign key relationship between environments and feature flags:
+```mermaid
+erDiagram
+    ENVIRONMENTS ||--o{ FLAGS : "contains (1:N)"
+    USERS ||--o{ FLAGS : "created_by (1:N)"
+
+    ENVIRONMENTS {
+        bigint id PK
+        string name UK
+        text description
+        timestamp created_at
+    }
+
+    FLAGS {
+        bigint id PK
+        bigint environment_id FK
+        string key
+        string type
+        jsonb default_value
+        boolean enabled
+        text description
+        string owner_team
+        bigint created_by FK
+        timestamp created_at
+        timestamp updated_at
+    }
+```
+
+---
+
+## ✅ Week 4 Test Execution & Verification Evidence
+
+Run the automated verification suite:
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -u verify_week_4.py
+```
+
+### Complete Verification Log Output:
+```
+================================================================================
+   FEATURE FLAG MANAGEMENT SYSTEM - WEEK 4 VERIFICATION SUITE
+   OBJECTIVE: Environment Management APIs & Flag Association
+================================================================================
+
+[STEP 0] Verifying database schema and foreign-key relationship...
+  [PASSED] PostgreSQL connection healthy. Existing environment: ID=1, Name='Development'.
+  [PASSED] Confirmed foreign key relationship: flags.environment_id -> environments.id.
+
+[STEP 1] Setting up authenticated admin user for JWT Bearer auth...
+  [SUCCESS] Created test admin user (ID: 20, Email: admin_w4_b700c269@example.com).
+  [SUCCESS] Obtained JWT Bearer token (Length: 216 chars).
+
+[STEP 2] Verifying 401 Unauthorized on all 6 Environment endpoints without token...
+  [PASSED] POST   /api/v1/environments                -> 401 Unauthorized (Protected)
+  [PASSED] GET    /api/v1/environments                -> 401 Unauthorized (Protected)
+  [PASSED] GET    /api/v1/environments/1              -> 401 Unauthorized (Protected)
+  [PASSED] PUT    /api/v1/environments/1              -> 401 Unauthorized (Protected)
+  [PASSED] DELETE /api/v1/environments/1              -> 401 Unauthorized (Protected)
+  [PASSED] GET    /api/v1/environments/1/flags        -> 401 Unauthorized (Protected)
+
+[STEP 3] Testing POST /api/v1/environments (Creating FreshKart environments)...
+  [PASSED] Created environment ID=7: Name='Staging_b700c269'
+  [PASSED] Created environment ID=8: Name='Production_b700c269'
+
+[STEP 4] Testing Input Validation & Duplicate Name Conflict Prevention...
+  [PASSED] Duplicate name rejected with 409 Conflict: 'Environment with name 'Staging_b700c269' already exists (ID: 7).'
+  [PASSED] Empty/whitespace name rejected with 422 Unprocessable Entity
+
+[STEP 5] Testing GET /api/v1/environments (List & Search)...
+  [PASSED] Retrieved 5 environments from database.
+  [PASSED] Search filter matching 'Staging_b700c269' returned exactly 1 environment.
+
+[STEP 6] Testing GET /api/v1/environments/{environment_id} (Retrieve Single)...
+  [PASSED] Retrieved environment ID=7: Name='Staging_b700c269'
+  [PASSED] Non-existent ID returned 404 Not Found: 'Environment with ID 9999999 not found.'
+
+[STEP 7] Testing PUT /api/v1/environments/{environment_id} (Update)...
+  [PASSED] Updated environment ID=7: Name='Staging_Updated_b700c269'
+  [PASSED] Collision on update rejected with 409 Conflict: 'Another environment with name 'Production_b700c269' already exists (ID: 8).'
+
+[STEP 8] Associating Feature Flags with Environment and Testing Flag Retrieval...
+  [PASSED] Associated Flag ID=23: Key='express_checkout_b700c269' with Environment ID=7
+  [PASSED] Associated Flag ID=24: Key='hero_banner_text_b700c269' with Environment ID=7
+  [PASSED] Associated Flag ID=25: Key='free_delivery_threshold_b700c269' with Environment ID=7
+  [PASSED] GET /api/v1/environments/7/flags returned all 3 associated flags.
+  [PASSED] Filtered by enabled=True returned 2 enabled flags.
+
+[STEP 9] Testing Deletion Safeguards (Prevent Deletion with Active Flags)...
+  [PASSED] Blocked deletion with 400 Bad Request: 'Cannot delete environment 'Staging_Updated_b700c269' (ID: 7) because it contains 3 associated feature flag(s). Please delete or reassign the flags first.'
+  [SUCCESS] Deleted child feature flags cleanly.
+  [PASSED] Safely deleted environment ID=7: 'Environment 'Staging_Updated_b700c269' (ID: 7) deleted successfully.'
+  [PASSED] Confirmed environment ID=7 returns 404 Not Found.
+
+[STEP 10] Directly querying PostgreSQL to verify persisted database state...
+  [DB RECORD] ID=8 | Name=Production_b700c269 | Created=2026-10-27 04:17:54.601283+00:00
+
+[STEP 11] Cleaning up remaining test entities...
+  [CLEANUP] Successfully cleaned up test environments and test user.
+
+================================================================================
+   ALL WEEK 4 ENVIRONMENT MANAGEMENT API CHECKS PASSED (100% SUCCESS)
+================================================================================
+
 ```

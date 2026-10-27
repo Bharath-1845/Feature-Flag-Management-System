@@ -11,6 +11,11 @@ from app.schemas.flag import (
     FlagResponse,
     FlagType,
 )
+from app.schemas.environment import (
+    EnvironmentCreate,
+    EnvironmentUpdate,
+    EnvironmentResponse,
+)
 
 __all__ = [
     "UserRegisterRequest",
@@ -22,4 +27,8 @@ __all__ = [
     "FlagUpdate",
     "FlagResponse",
     "FlagType",
+    "EnvironmentCreate",
+    "EnvironmentUpdate",
+    "EnvironmentResponse",
 ]
+

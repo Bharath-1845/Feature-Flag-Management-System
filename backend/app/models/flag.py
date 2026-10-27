@@ -1,4 +1,5 @@
 
+from typing import TYPE_CHECKING
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -10,9 +11,12 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.connection import Base
+
+if TYPE_CHECKING:
+    from app.models.environment import Environment
 
 
 class Flag(Base):
@@ -32,6 +36,10 @@ class Flag(Base):
 
     environment_id: Mapped[int] = mapped_column(
         ForeignKey("environments.id"), nullable=False, index=True
+    )
+
+    environment: Mapped["Environment"] = relationship(
+        "Environment", back_populates="flags"
     )
 
     key: Mapped[str] = mapped_column(

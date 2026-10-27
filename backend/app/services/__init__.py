@@ -17,6 +17,14 @@ from app.services.flag_service import (
     update_flag,
     delete_flag,
 )
+from app.services.environment_service import (
+    create_environment,
+    get_environments,
+    get_environment_by_id,
+    update_environment,
+    delete_environment,
+    get_environment_flags,
+)
 
 __all__ = [
     "hash_password",
@@ -32,4 +40,11 @@ __all__ = [
     "get_flag_by_id",
     "update_flag",
     "delete_flag",
+    "create_environment",
+    "get_environments",
+    "get_environment_by_id",
+    "update_environment",
+    "delete_environment",
+    "get_environment_flags",
 ]
+

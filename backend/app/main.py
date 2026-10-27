@@ -3,17 +3,18 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers.auth import router as auth_router
 from app.routers.flags import router as flags_router
+from app.routers.environments import router as environments_router
 
 app = FastAPI(
     title="Feature Flag Management System",
     description=(
-        "Backend API for managing feature flags, targeting rules, and authentication. "
+        "Backend API for managing environments, feature flags, targeting rules, and authentication. "
         "Provides robust JWT-protected CRUD endpoints with PostgreSQL persistence."
     ),
     version="1.0.0",
 )
 
-# CORS configuration for future frontend integration
+# CORS configuration for frontend integration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -22,22 +23,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-from app.database.connection import get_db
-from app.models.environment import Environment
-from fastapi import Depends
-
 # Include Routers
 app.include_router(auth_router, prefix="/api")
 app.include_router(flags_router, prefix="/api/v1")
+app.include_router(environments_router, prefix="/api/v1")
 
-
-@app.get("/api/v1/environments", tags=["Environments"])
-def list_environments(db: Session = Depends(get_db)):
-    """Retrieve all available environments."""
-    envs = db.execute(select(Environment).order_by(Environment.id.asc())).scalars().all()
-    return [{"id": e.id, "name": e.name, "description": e.description} for e in envs]
 
 
 @app.get("/", tags=["Health"])

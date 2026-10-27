@@ -15,6 +15,9 @@ import sys
 import uuid
 from typing import Any, Dict
 
+sys.stdout.reconfigure(line_buffering=True)
+
+
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
