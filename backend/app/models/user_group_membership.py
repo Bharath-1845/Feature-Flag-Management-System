@@ -1,14 +1,19 @@
-
+from typing import TYPE_CHECKING
 from sqlalchemy import (
     BigInteger,
     DateTime,
     ForeignKey,
+    Integer,
+    String,
     UniqueConstraint,
     func,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.connection import Base
+
+if TYPE_CHECKING:
+    from app.models.user_group import UserGroup
 
 
 class UserGroupMembership(Base):
@@ -23,11 +28,11 @@ class UserGroupMembership(Base):
     )
 
     id: Mapped[int] = mapped_column(
-        BigInteger, primary_key=True, index=True
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, index=True
     )
 
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id"), nullable=False, index=True
+    user_id: Mapped[str] = mapped_column(
+        String(255), nullable=False, index=True
     )
 
     group_id: Mapped[int] = mapped_column(
@@ -38,4 +43,9 @@ class UserGroupMembership(Base):
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
+    )
+
+    group: Mapped["UserGroup"] = relationship(
+        "UserGroup",
+        back_populates="memberships",
     )

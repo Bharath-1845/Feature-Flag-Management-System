@@ -38,7 +38,7 @@ def register_user(db: Session, request: UserRegisterRequest) -> User:
         name=request.name.strip(),
         email=request.email.lower().strip(),
         password_hash=hashed_pwd,
-        role=request.role or "user",
+        role=request.role or "developer",
         is_active=True,
     )
 
@@ -83,4 +83,28 @@ def authenticate_user(db: Session, request: UserLoginRequest) -> tuple[User, str
     }
     access_token = create_access_token(data=token_payload)
 
+    return user, access_token
+
+def get_or_create_demo_user(db: Session) -> tuple[User, str]:
+    """Retrieve or instantly provision the demo admin user for ultra-fast 1-click access."""
+    email = "admin@example.com"
+    user = get_user_by_email(db, email)
+    if not user:
+        user = User(
+            name="Lead Administrator",
+            email=email,
+            password_hash=hash_password("Password123!"),
+            role="admin",
+            is_active=True,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+    token_payload = {
+        "sub": user.email,
+        "user_id": user.id,
+        "role": user.role,
+    }
+    access_token = create_access_token(data=token_payload)
     return user, access_token

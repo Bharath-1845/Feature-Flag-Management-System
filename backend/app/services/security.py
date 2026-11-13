@@ -7,7 +7,7 @@ from app.config import settings
 
 def hash_password(password: str) -> str:
     """Hashes a plaintext password using bcrypt."""
-    salt = bcrypt.gensalt(rounds=12)
+    salt = bcrypt.gensalt(rounds=10)
     hashed = bcrypt.hashpw(password.encode("utf-8"), salt)
     return hashed.decode("utf-8")
 

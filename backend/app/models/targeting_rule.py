@@ -1,24 +1,28 @@
-
+from typing import TYPE_CHECKING
 from sqlalchemy import (
     BigInteger,
     Boolean,
     DateTime,
     ForeignKey,
     Integer,
+    JSON,
     String,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.connection import Base
+
+if TYPE_CHECKING:
+    from app.models.flag import Flag
 
 
 class TargetingRule(Base):
     __tablename__ = "targeting_rules"
 
     id: Mapped[int] = mapped_column(
-        BigInteger, primary_key=True, index=True
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, index=True
     )
 
     flag_id: Mapped[int] = mapped_column(
@@ -38,11 +42,11 @@ class TargetingRule(Base):
     )
 
     value: Mapped[object] = mapped_column(
-        JSONB, nullable=False
+        JSONB().with_variant(JSON, "sqlite"), nullable=False
     )
 
     result: Mapped[object] = mapped_column(
-        JSONB, nullable=False
+        JSONB().with_variant(JSON, "sqlite"), nullable=False
     )
 
     priority: Mapped[int] = mapped_column(
@@ -57,4 +61,8 @@ class TargetingRule(Base):
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
+    )
+
+    flag: Mapped["Flag"] = relationship(
+        "Flag", back_populates="targeting_rules"
     )

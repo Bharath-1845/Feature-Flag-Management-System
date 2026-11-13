@@ -7,7 +7,7 @@ class UserRegisterRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=100, description="Full name of user")
     email: EmailStr = Field(..., description="Unique email address")
     password: str = Field(..., min_length=6, max_length=128, description="User password")
-    role: Optional[str] = Field("user", max_length=50, description="Role: admin, user, developer, etc.")
+    role: Optional[str] = Field("developer", max_length=50, description="Default assigned role")
 
 
 class UserLoginRequest(BaseModel):

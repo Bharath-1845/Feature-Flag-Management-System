@@ -10,7 +10,7 @@ from app.schemas.auth import (
     UserRegisterRequest,
     UserResponse,
 )
-from app.services.auth_service import authenticate_user, register_user
+from app.services.auth_service import authenticate_user, register_user, get_or_create_demo_user
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -29,6 +29,23 @@ def register(
     user = register_user(db, request)
     return user
 
+
+@router.post(
+    "/demo",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Fast 1-click demo login",
+    description="Instantly authenticates or provisions the demo administrator in a single fast trip.",
+)
+def demo_login(
+    db: Session = Depends(get_db),
+):
+    user, access_token = get_or_create_demo_user(db)
+    return TokenResponse(
+        access_token=access_token,
+        token_type="bearer",
+        user=user,
+    )
 
 @router.post(
     "/login",

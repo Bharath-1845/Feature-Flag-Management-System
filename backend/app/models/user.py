@@ -1,5 +1,4 @@
-
-from sqlalchemy import BigInteger, Boolean, DateTime, String, func
+from sqlalchemy import BigInteger, Boolean, DateTime, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.connection import Base
@@ -9,7 +8,7 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(
-        BigInteger, primary_key=True, index=True
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, index=True
     )
     name: Mapped[str] = mapped_column(
         String(100), nullable=False

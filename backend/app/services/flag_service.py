@@ -48,6 +48,7 @@ def create_flag(
         type=flag_in.type.value,
         default_value=flag_in.default_value,
         enabled=flag_in.enabled,
+        rollout_percentage=flag_in.rollout_percentage,
         description=flag_in.description,
         owner_team=flag_in.owner_team,
         created_by=current_user_id,
@@ -177,6 +178,8 @@ def update_flag(
         flag.default_value = flag_in.default_value
     if flag_in.enabled is not None:
         flag.enabled = flag_in.enabled
+    if flag_in.rollout_percentage is not None:
+        flag.rollout_percentage = flag_in.rollout_percentage
     if flag_in.description is not None:
         flag.description = flag_in.description
     if flag_in.environment_id is not None:

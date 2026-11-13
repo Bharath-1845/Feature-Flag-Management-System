@@ -1,10 +1,11 @@
-
 from typing import TYPE_CHECKING
 from sqlalchemy import (
     BigInteger,
     Boolean,
     DateTime,
     ForeignKey,
+    Integer,
+    JSON,
     String,
     Text,
     UniqueConstraint,
@@ -17,6 +18,7 @@ from app.database.connection import Base
 
 if TYPE_CHECKING:
     from app.models.environment import Environment
+    from app.models.targeting_rule import TargetingRule
 
 
 class Flag(Base):
@@ -31,7 +33,7 @@ class Flag(Base):
     )
 
     id: Mapped[int] = mapped_column(
-        BigInteger, primary_key=True, index=True
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, index=True
     )
 
     environment_id: Mapped[int] = mapped_column(
@@ -51,11 +53,15 @@ class Flag(Base):
     )
 
     default_value: Mapped[object] = mapped_column(
-        JSONB, nullable=False
+        JSONB().with_variant(JSON, "sqlite"), nullable=False
     )
 
     enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
+    )
+
+    rollout_percentage: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False
     )
 
     description: Mapped[str | None] = mapped_column(
@@ -81,4 +87,11 @@ class Flag(Base):
         server_default=func.now(),
         onupdate=func.now(),
         nullable=False,
+    )
+
+    targeting_rules: Mapped[list["TargetingRule"]] = relationship(
+        "TargetingRule",
+        back_populates="flag",
+        cascade="all, delete-orphan",
+        order_by="TargetingRule.priority",
     )

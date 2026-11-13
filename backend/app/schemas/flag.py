@@ -63,6 +63,12 @@ class FlagCreate(BaseModel):
         default=False,
         description="Initial operational status of the flag (active/inactive)",
     )
+    rollout_percentage: int = Field(
+        default=0,
+        ge=0,
+        le=100,
+        description="Deterministic percentage rollout allocation (0-100)",
+    )
     description: Optional[str] = Field(
         default=None,
         max_length=1000,
@@ -113,6 +119,12 @@ class FlagUpdate(BaseModel):
         default=None,
         description="Toggle flag enabled status",
     )
+    rollout_percentage: Optional[int] = Field(
+        default=None,
+        ge=0,
+        le=100,
+        description="Updated percentage rollout allocation (0-100)",
+    )
     description: Optional[str] = Field(
         default=None,
         max_length=1000,
@@ -153,6 +165,7 @@ class FlagResponse(BaseModel):
     type: str
     default_value: Any
     enabled: bool
+    rollout_percentage: int = 0
     description: Optional[str] = None
     owner_team: Optional[str] = None
     created_by: Optional[int] = None
