@@ -7,7 +7,10 @@
  * - Milestone 3: Targeting Rules, User Groups, Stable SHA-256 Rollouts & Evaluation Engine
  */
 
-const API_BASE_URL = 'http://127.0.0.1:8000';
+// Support both direct backend connection (port 8000) and unified port access via Vite dev proxy (port 5173)
+const API_BASE_URL = typeof window !== 'undefined' && (window.location.port === '5173' || window.location.port === '8000')
+  ? ''
+  : 'http://127.0.0.1:8000';
 
 // Global Application State
 const state = {
@@ -28,6 +31,7 @@ const state = {
   selectedFlagRules: [],
   evalResult: null,
   backendOnline: false,
+  isLoading: false,
 };
 
 function computeSimpleBucket(userId, flagKey = 'beta_dark_mode') {
@@ -177,6 +181,13 @@ async function registerUser(name, email, password) {
   await loginUser(email, password);
 }
 
+async function resetPasswordUser(email, newPassword) {
+  return await apiRequest('/api/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email, new_password: newPassword }),
+  });
+}
+
 function logout() {
   state.token = null;
   state.user = null;
@@ -242,14 +253,21 @@ async function loadFlags() {
   if (!state.token) {
     state.allFlags = [];
     state.flags = [];
+    state.isLoading = false;
+    renderApp();
     return;
   }
+  state.isLoading = true;
+  renderApp();
   try {
     const flags = await apiRequest(`/api/v1/environments/${state.currentEnvId}/flags?skip=0&limit=200`);
     state.allFlags = Array.isArray(flags) ? flags : [];
     applyFilters();
   } catch (err) {
     showToast(`Failed to load flags: ${err.message}`, 'error');
+  } finally {
+    state.isLoading = false;
+    renderApp();
   }
 }
 
@@ -290,6 +308,8 @@ async function createFlagSubmit(flagData) {
     closeModal();
     if (newFlag.environment_id === state.currentEnvId) {
       state.allFlags.unshift(newFlag);
+      const curEnv = state.environments.find((e) => e.id === state.currentEnvId);
+      if (curEnv && typeof curEnv.flags_count === 'number') curEnv.flags_count++;
       applyFilters();
     }
     renderApp();
@@ -325,6 +345,8 @@ async function deleteFlagSubmit(flagId, flagKey) {
     showToast(`Feature flag '${flagKey}' deleted.`, 'success');
     closeModal();
     state.allFlags = state.allFlags.filter((f) => f.id !== flagId);
+    const curEnv = state.environments.find((e) => e.id === state.currentEnvId);
+    if (curEnv && typeof curEnv.flags_count === 'number' && curEnv.flags_count > 0) curEnv.flags_count--;
     applyFilters();
     renderApp();
   } catch (err) {
@@ -348,7 +370,7 @@ async function loadFlagRules(flagId) {
 async function updateRolloutSubmit(flagId, percentage) {
   try {
     const updated = await apiRequest(`/api/v1/flags/${flagId}/rollout`, {
-      method: 'PUT',
+      method: 'PATCH',
       body: JSON.stringify({ rollout_percentage: percentage }),
     });
     const flag = state.allFlags.find((f) => f.id === flagId);
@@ -481,11 +503,40 @@ async function runLiveEvaluation(flagId, userId, customAttributes = null) {
 // Notification System (Silent / Non-Intrusive)
 // ============================================================================
 
+const TOAST_ICONS = {
+  success: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12"></polyline></svg>',
+  error: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>',
+  warning: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>',
+  info: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>',
+};
+
+function getToastContainer() {
+  let container = document.getElementById('toast-container');
+  if (!container) {
+    container = document.createElement('div');
+    container.id = 'toast-container';
+    container.className = 'toast-container';
+    container.setAttribute('role', 'status');
+    container.setAttribute('aria-live', 'polite');
+    document.body.appendChild(container);
+  }
+  return container;
+}
+
 function showToast(message, type = 'info') {
-  // Silent logger — intrusive floating toast popups disabled per user request
-  console.log(`[${type.toUpperCase()}]`, message);
-  const container = document.getElementById('toast-container');
-  if (container) container.remove();
+  const container = getToastContainer();
+  const toast = document.createElement('div');
+  toast.className = `toast toast-${type}`;
+  const icon = TOAST_ICONS[type] || TOAST_ICONS.info;
+  toast.innerHTML = `<span class="toast-icon" style="color: var(--${type === 'success' ? 'success' : type === 'error' ? 'danger' : type === 'warning' ? 'warning' : 'primary'}); flex-shrink: 0; margin-top: 1px;">${icon}</span><span class="toast-message">${escapeHtml(message)}</span>`;
+  container.appendChild(toast);
+
+  const remove = () => {
+    toast.classList.add('leaving');
+    setTimeout(() => toast.remove(), 220);
+  };
+  toast.addEventListener('click', remove);
+  setTimeout(remove, type === 'error' ? 6000 : 3800);
 }
 
 // ============================================================================
@@ -511,6 +562,12 @@ function closeModal() {
   state.evalResult = null;
   const backdrop = document.getElementById('modal-backdrop');
   if (backdrop) backdrop.classList.remove('open');
+}
+
+if (typeof window !== 'undefined') {
+  window.openModal = openModal;
+  window.closeModal = closeModal;
+  window.state = state;
 }
 
 function escapeHtml(str) {
@@ -633,7 +690,7 @@ function renderMetrics() {
           </div>
         </div>
         <div class="metric-value">${totalFlags}</div>
-        <div class="metric-footer">Across ${state.environments.length} environments</div>
+        <div class="metric-footer">In active environment (${state.environments.length} configured)</div>
       </div>
 
       <div class="metric-card">
@@ -753,6 +810,32 @@ function renderFlagCards() {
     `;
   }
 
+  if (state.isLoading && state.flags.length === 0) {
+    return `
+      <div class="flags-grid">
+        ${Array.from({ length: 6 }).map(() => `
+          <div class="skeleton-flag-card">
+            <div class="skeleton-text skeleton-circle"></div>
+            <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+              <div class="skeleton-text" style="width: 55%;"></div>
+              <div class="skeleton-text" style="width: 35%;"></div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+              <div class="skeleton-text" style="width: 44px; height: 22px;"></div>
+              <div class="skeleton-text" style="width: 40px; height: 10px;"></div>
+            </div>
+            <div class="skeleton-text" style="width: 100%; height: 6px;"></div>
+            <div style="display: flex; gap: 0.5rem;">
+              <div class="skeleton-text" style="width: 70px;"></div>
+              <div class="skeleton-text" style="width: 70px;"></div>
+              <div class="skeleton-text" style="width: 55px;"></div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
   if (state.flags.length === 0) {
     return `
       <div class="empty-state-card">
@@ -786,12 +869,12 @@ function renderSingleFlagCard(flag) {
   const rolloutPct = flag.rollout_percentage || 0;
 
   return `
-    <div class="flag-card" data-flag-id="${flag.id}">
+    <div class="flag-card visible" data-flag-id="${flag.id}">
       <div class="flag-card-header">
         <div class="flag-key-wrap">
           <div class="flag-key-row">
             <span class="flag-key-text">${escapeHtml(flag.key)}</span>
-            <button class="btn btn-secondary btn-sm btn-icon btn-copy-key" id="copy-btn-${flag.id}" title="Copy Flag Key" data-copy-key="${escapeHtml(flag.key)}" style="width: 22px; height: 22px; padding: 2px;">
+            <button class="btn btn-secondary btn-sm btn-icon btn-copy-key" id="copy-btn-${flag.id}" aria-label="Copy flag key" data-copy-key="${escapeHtml(flag.key)}" style="width: 22px; height: 22px; padding: 2px;">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
             </button>
           </div>
@@ -802,7 +885,7 @@ function renderSingleFlagCard(flag) {
           </div>
         </div>
 
-        <label class="switch" title="Instant runtime toggle (Kill switch)">
+        <label class="switch ${!flag.enabled ? 'switch-danger' : ''}" title="Instant runtime toggle (Kill switch)">
           <input
             type="checkbox"
             class="flag-status-toggle"
@@ -868,6 +951,9 @@ function renderModals() {
     backdrop = document.createElement('div');
     backdrop.id = 'modal-backdrop';
     backdrop.className = 'modal-backdrop';
+    backdrop.addEventListener('mousedown', (e) => {
+      if (e.target === backdrop) closeModal();
+    });
     document.body.appendChild(backdrop);
   }
 
@@ -913,7 +999,7 @@ function renderModals() {
 function renderLoginModal() {
   return `
     <div class="modal-header">
-      <h3 class="modal-title">Sign In / Register</h3>
+      <h3 class="modal-title" id="auth-modal-title">Sign In / Register</h3>
       <button class="modal-close" id="modal-close-btn">✕</button>
     </div>
 
@@ -932,7 +1018,10 @@ function renderLoginModal() {
           <input type="email" id="login-email" class="form-input" placeholder="admin@example.com" required />
         </div>
         <div class="form-group" style="margin-bottom: 1.25rem;">
-          <label class="form-label" for="login-password">Password</label>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+            <label class="form-label" for="login-password" style="margin-bottom: 0;">Password</label>
+            <button type="button" id="btn-forgot-password-link" style="background: none; border: none; padding: 0; font-size: 0.78rem; color: var(--primary); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; font-weight: 500;">Forgot Password?</button>
+          </div>
           <input type="password" id="login-password" class="form-input" placeholder="••••••••" required />
         </div>
         <button type="submit" class="btn btn-primary" id="btn-signin-submit" style="width: 100%;">
@@ -959,8 +1048,50 @@ function renderLoginModal() {
         </button>
       </form>
 
-      <!-- Inline Error Message Box (Non-Intrusive) -->
-      <div id="auth-error-msg" style="display: none; background: rgba(250, 204, 21, 0.1); border: 1px solid var(--primary); color: var(--primary); padding: 0.5rem 0.85rem; border-radius: var(--radius-pill); font-size: 0.8rem; text-align: center; margin-top: 0.75rem;"></div>
+      <!-- Forgot Password / Reset Form -->
+      <form id="form-forgot" class="auth-form-animated" style="display: none;">
+        <p style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 1rem; line-height: 1.45;">
+          Enter your registered email and a new password below to reset your access credentials.
+        </p>
+        <div class="form-group" style="margin-bottom: 0.85rem;">
+          <label class="form-label" for="forgot-email">Registered Email Address</label>
+          <input type="email" id="forgot-email" class="form-input" placeholder="admin@example.com" required />
+        </div>
+        <div class="form-group" style="margin-bottom: 0.85rem;">
+          <label class="form-label" for="forgot-new-password">New Password</label>
+          <input type="password" id="forgot-new-password" class="form-input" placeholder="Min 6 characters" minlength="6" required />
+        </div>
+        <div class="form-group" style="margin-bottom: 1.25rem;">
+          <label class="form-label" for="forgot-confirm-password">Confirm New Password</label>
+          <input type="password" id="forgot-confirm-password" class="form-input" placeholder="Repeat new password" minlength="6" required />
+        </div>
+        <button type="submit" class="btn btn-primary" id="btn-forgot-submit" style="width: 100%; margin-bottom: 0.85rem;">
+          Reset Password
+        </button>
+        <div style="text-align: center;">
+          <button type="button" id="btn-back-to-signin" style="background: none; border: none; color: var(--text-muted); font-size: 0.8rem; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;">
+            ← Back to Sign In
+          </button>
+        </div>
+      </form>
+
+      <!-- Inline Error & Success Message Boxes -->
+      <div id="auth-error-msg" style="display: none; background: var(--danger-subtle); border: 1px solid var(--danger-border); color: var(--danger); padding: 0.55rem 0.85rem; border-radius: var(--radius-sm); font-size: 0.8rem; text-align: center; margin-top: 0.5rem;"></div>
+      <div id="auth-success-msg" style="display: none; background: var(--success-subtle); border: 1px solid var(--success-border); color: var(--success); padding: 0.55rem 0.85rem; border-radius: var(--radius-sm); font-size: 0.8rem; text-align: center; margin-top: 0.5rem;"></div>
+
+      <!-- Demo workspace shortcut -->
+      <div id="auth-demo-section">
+        <div style="display: flex; align-items: center; gap: 0.75rem; margin: 1rem 0 0.85rem;">
+          <span style="flex: 1; height: 1px; background: var(--border);"></span>
+          <span style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em;">or</span>
+          <span style="flex: 1; height: 1px; background: var(--border);"></span>
+        </div>
+        <button type="button" class="btn btn-secondary" id="btn-demo-login" style="width: 100%;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+          Explore the Demo Workspace
+        </button>
+        <p style="font-size: 0.72rem; color: var(--text-muted); text-align: center; margin-top: 0.55rem;">Instant access with a shared admin account — no signup needed.</p>
+      </div>
     </div>
   `;
 }
@@ -1135,10 +1266,11 @@ function renderDeleteFlagModal(flag) {
 
 function renderSnippetModal(flag) {
   if (!flag) return '';
+  const snippetBaseUrl = API_BASE_URL || (typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000');
   const pythonSnippet = `import requests
 
 res = requests.post(
-    "${API_BASE_URL}/api/v1/flags/${flag.id}/evaluate",
+    "${snippetBaseUrl}/api/v1/flags/${flag.id}/evaluate",
     json={"user_id": "cust_123"}
 )
 decision = res.json()
@@ -1149,7 +1281,7 @@ else:
     # Run fallback default
     pass`;
 
-  const curlSnippet = `curl -X POST "${API_BASE_URL}/api/v1/flags/${flag.id}/evaluate" \\
+  const curlSnippet = `curl -X POST "${snippetBaseUrl}/api/v1/flags/${flag.id}/evaluate" \\
   -H "Content-Type: application/json" \\
   -d '{"user_id": "user_456"}'`;
 
@@ -1185,7 +1317,9 @@ function renderManageEnvsModal() {
   const envList = state.environments
     .map((e) => {
       const isCurrent = e.id === state.currentEnvId;
-      const flagsCount = state.allFlags.filter((f) => f.environment_id === e.id).length;
+      const flagsCount = typeof e.flags_count === 'number'
+        ? (isCurrent && state.allFlags && state.allFlags.length > 0 ? state.allFlags.length : e.flags_count)
+        : (isCurrent && state.allFlags ? state.allFlags.length : 0);
       return `
         <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-app); margin-bottom: 0.5rem;">
           <div>
@@ -1250,7 +1384,7 @@ function renderManageGroupsModal() {
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.4rem;">
             <div style="display: flex; align-items: center; gap: 0.5rem;">
               <strong style="color: var(--text-primary); font-size: 0.9rem; font-family: var(--font-mono);">${escapeHtml(g.name)}</strong>
-              <span class="badge" style="background: rgba(197, 168, 128, 0.15); color: var(--accent-gold); font-size: 0.7rem;">${g.member_count} ${g.member_count === 1 ? 'member' : 'members'}</span>
+              <span class="badge" style="background: var(--primary-subtle); color: var(--primary); font-size: 0.7rem;">${g.member_count} ${g.member_count === 1 ? 'member' : 'members'}</span>
             </div>
             <button class="btn btn-danger btn-sm btn-del-group" data-group-id="${g.id}" data-group-name="${escapeHtml(g.name)}" title="Delete Group" style="padding: 0.2rem 0.5rem;">✕</button>
           </div>
@@ -1503,6 +1637,146 @@ function attachCardListeners() {
   });
 }
 
+function attachForgotPasswordHandlers() {
+  const forgotLink = document.getElementById('btn-forgot-password-link');
+  const backToSigninBtn = document.getElementById('btn-back-to-signin');
+  const forgotSection = document.getElementById('form-forgot');
+  const authModalTitle = document.getElementById('auth-modal-title');
+  const authSuccessMsg = document.getElementById('auth-success-msg');
+  const authTabs = document.getElementById('auth-status-tabs');
+  const signinSection = document.getElementById('form-signin');
+  const signupSection = document.getElementById('form-signup');
+  const signinTab = document.getElementById('tab-btn-signin');
+  const signupTab = document.getElementById('tab-btn-signup');
+  const authDemoSection = document.getElementById('auth-demo-section');
+
+  if (forgotLink && forgotSection) {
+    forgotLink.addEventListener('click', () => {
+      if (authTabs) authTabs.style.display = 'none';
+      if (signinSection) signinSection.style.display = 'none';
+      if (signupSection) signupSection.style.display = 'none';
+      if (authDemoSection) authDemoSection.style.display = 'none';
+      if (authModalTitle) authModalTitle.textContent = 'Reset Password';
+
+      const errEl = document.getElementById('auth-error-msg');
+      if (errEl) errEl.style.display = 'none';
+      if (authSuccessMsg) authSuccessMsg.style.display = 'none';
+
+      const loginEmailVal = document.getElementById('login-email')?.value?.trim();
+      const forgotEmailInput = document.getElementById('forgot-email');
+      if (forgotEmailInput && loginEmailVal) {
+        forgotEmailInput.value = loginEmailVal;
+      }
+
+      forgotSection.style.display = 'block';
+      forgotSection.style.opacity = '0';
+      forgotSection.style.transform = 'translateY(4px)';
+      requestAnimationFrame(() => {
+        forgotSection.style.opacity = '1';
+        forgotSection.style.transform = 'translateY(0)';
+      });
+    });
+  }
+
+  if (backToSigninBtn) {
+    backToSigninBtn.addEventListener('click', () => {
+      if (forgotSection) forgotSection.style.display = 'none';
+      if (authTabs) authTabs.style.display = 'flex';
+      if (authDemoSection) authDemoSection.style.display = 'block';
+      if (authModalTitle) authModalTitle.textContent = 'Sign In / Register';
+
+      const errEl = document.getElementById('auth-error-msg');
+      if (errEl) errEl.style.display = 'none';
+      if (authSuccessMsg) authSuccessMsg.style.display = 'none';
+
+      if (signinTab) signinTab.classList.add('active');
+      if (signupTab) signupTab.classList.remove('active');
+      if (authTabs) updateTabIndicator(authTabs);
+
+      if (signinSection) {
+        signinSection.style.display = 'block';
+        signinSection.style.opacity = '0';
+        signinSection.style.transform = 'translateY(4px)';
+        requestAnimationFrame(() => {
+          signinSection.style.opacity = '1';
+          signinSection.style.transform = 'translateY(0)';
+        });
+      }
+    });
+  }
+
+  if (forgotSection) {
+    forgotSection.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('forgot-email').value.trim();
+      const newPass = document.getElementById('forgot-new-password').value;
+      const confirmPass = document.getElementById('forgot-confirm-password').value;
+      const submitBtn = document.getElementById('btn-forgot-submit');
+      const errEl = document.getElementById('auth-error-msg');
+
+      if (errEl) errEl.style.display = 'none';
+      if (authSuccessMsg) authSuccessMsg.style.display = 'none';
+
+      if (newPass !== confirmPass) {
+        if (errEl) {
+          errEl.textContent = 'Passwords do not match.';
+          errEl.style.display = 'block';
+        }
+        return;
+      }
+
+      if (newPass.length < 6) {
+        if (errEl) {
+          errEl.textContent = 'Password must be at least 6 characters.';
+          errEl.style.display = 'block';
+        }
+        return;
+      }
+
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = 'Resetting Password...';
+      }
+
+      try {
+        const res = await resetPasswordUser(email, newPass);
+        showToast(res.message || 'Password reset successfully! Please sign in.', 'success');
+
+        const loginEmailInput = document.getElementById('login-email');
+        if (loginEmailInput) loginEmailInput.value = email;
+        const loginPassInput = document.getElementById('login-password');
+        if (loginPassInput) loginPassInput.value = '';
+
+        if (forgotSection) forgotSection.style.display = 'none';
+        if (authTabs) authTabs.style.display = 'flex';
+        if (authModalTitle) authModalTitle.textContent = 'Sign In / Register';
+        if (signinTab) signinTab.classList.add('active');
+        if (signupTab) signupTab.classList.remove('active');
+        if (authTabs) updateTabIndicator(authTabs);
+
+        if (signinSection) {
+          signinSection.style.display = 'block';
+        }
+        if (authDemoSection) authDemoSection.style.display = 'block';
+        if (authSuccessMsg) {
+          authSuccessMsg.textContent = 'Password updated successfully! Please sign in with your new password.';
+          authSuccessMsg.style.display = 'block';
+        }
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = err.message || 'Failed to reset password.';
+          errEl.style.display = 'block';
+        }
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = 'Reset Password';
+        }
+      }
+    });
+  }
+}
+
 function attachMainEventListeners() {
   // Smooth Custom Animated Environment Dropdown
   const envDropdown = document.getElementById('env-dropdown');
@@ -1539,11 +1813,18 @@ function attachMainEventListeners() {
 
   const manageEnvsBtn = document.getElementById('btn-open-manage-envs');
   if (manageEnvsBtn) {
-    manageEnvsBtn.addEventListener('click', () => {
-      if (!state.token) openModal('login');
-      else openModal('manageEnvs');
+    manageEnvsBtn.addEventListener('click', async () => {
+      if (!state.token) {
+        openModal('login');
+      } else {
+        await loadEnvironments();
+        openModal('manageEnvs');
+      }
     });
   }
+
+  // Forgot Password / Reset Password Handlers
+  attachForgotPasswordHandlers();
 
   const manageGroupsBtn = document.getElementById('btn-open-manage-groups');
   if (manageGroupsBtn) {
@@ -1652,6 +1933,28 @@ function attachModalListeners() {
   const closeBtns = document.querySelectorAll('#modal-close-btn, #modal-close-btn-footer, #btn-cancel-create, #btn-cancel-edit, #btn-cancel-delete');
   closeBtns.forEach((btn) => btn.addEventListener('click', closeModal));
 
+  // One-click demo access
+  const demoBtn = document.getElementById('btn-demo-login');
+  if (demoBtn) {
+    demoBtn.addEventListener('click', async () => {
+      const original = demoBtn.innerHTML;
+      demoBtn.disabled = true;
+      demoBtn.textContent = 'Opening demo workspace…';
+      const errEl = document.getElementById('auth-error-msg');
+      if (errEl) errEl.style.display = 'none';
+      try {
+        await demoLogin();
+      } catch (err) {
+        demoBtn.disabled = false;
+        demoBtn.innerHTML = original;
+        if (errEl) {
+          errEl.textContent = err.message || 'Could not open the demo workspace.';
+          errEl.style.display = 'block';
+        }
+      }
+    });
+  }
+
   const authTabs = document.getElementById('auth-status-tabs');
   const signinTab = document.getElementById('tab-btn-signin');
   const signupTab = document.getElementById('tab-btn-signup');
@@ -1677,6 +1980,8 @@ function attachModalListeners() {
       }
       const errEl = document.getElementById('auth-error-msg');
       if (errEl) errEl.style.display = 'none';
+      const successEl = document.getElementById('auth-success-msg');
+      if (successEl) successEl.style.display = 'none';
     });
 
     signupTab.addEventListener('click', () => {
@@ -1695,6 +2000,8 @@ function attachModalListeners() {
       }
       const errEl = document.getElementById('auth-error-msg');
       if (errEl) errEl.style.display = 'none';
+      const successEl = document.getElementById('auth-success-msg');
+      if (successEl) successEl.style.display = 'none';
     });
   }
 
@@ -1705,7 +2012,9 @@ function attachModalListeners() {
       const pass = document.getElementById('login-password').value;
       const submitBtn = document.getElementById('btn-signin-submit');
       const errEl = document.getElementById('auth-error-msg');
+      const successEl = document.getElementById('auth-success-msg');
       if (errEl) errEl.style.display = 'none';
+      if (successEl) successEl.style.display = 'none';
       if (submitBtn) {
         submitBtn.disabled = true;
         submitBtn.innerHTML = 'Authenticating...';
@@ -1733,7 +2042,9 @@ function attachModalListeners() {
       const pass = document.getElementById('reg-password').value;
       const submitBtn = document.getElementById('btn-signup-submit');
       const errEl = document.getElementById('auth-error-msg');
+      const successEl = document.getElementById('auth-success-msg');
       if (errEl) errEl.style.display = 'none';
+      if (successEl) successEl.style.display = 'none';
       if (submitBtn) {
         submitBtn.disabled = true;
         submitBtn.innerHTML = 'Creating Account...';
@@ -2102,7 +2413,12 @@ function renderApp() {
 
 async function init() {
   applyTheme(state.theme);
-  
+
+  // Close any open modal with Escape
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.activeModal) closeModal();
+  });
+
   // Instant restore cached user for immediate UI feedback
   const cachedUser = localStorage.getItem('ff_user');
   if (cachedUser) {

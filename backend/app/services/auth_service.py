@@ -108,3 +108,17 @@ def get_or_create_demo_user(db: Session) -> tuple[User, str]:
     }
     access_token = create_access_token(data=token_payload)
     return user, access_token
+
+
+def reset_user_password(db: Session, email: str, new_password: str) -> User:
+    """Reset the password for a registered user."""
+    user = get_user_by_email(db, email.lower().strip())
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account found with this email address.",
+        )
+    user.password_hash = hash_password(new_password)
+    db.commit()
+    db.refresh(user)
+    return user

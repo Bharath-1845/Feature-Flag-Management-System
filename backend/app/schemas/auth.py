@@ -15,6 +15,11 @@ class UserLoginRequest(BaseModel):
     password: str = Field(..., min_length=1, description="Account password")
 
 
+class PasswordResetRequest(BaseModel):
+    email: EmailStr = Field(..., description="Registered email address")
+    new_password: str = Field(..., min_length=6, max_length=128, description="New password")
+
+
 class UserResponse(BaseModel):
     id: int
     name: str

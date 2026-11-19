@@ -106,13 +106,20 @@ def update_feature_flag(
     description="Emergency kill switch or toggle for a feature flag.",
 )
 def toggle_flag(
-    flag_in: FlagUpdate,
     flag_id: int = Path(..., gt=0, description="Unique primary ID of the flag"),
+    flag_in: Optional[FlagUpdate] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Toggle flag enabled state (requires JWT Bearer authentication)."""
-    return update_flag(db=db, flag_id=flag_id, flag_in=flag_in)
+    """Toggle flag enabled state (requires Admin JWT Bearer authentication)."""
+    flag = get_flag_by_id(db=db, flag_id=flag_id)
+    if flag_in is not None and flag_in.enabled is not None:
+        flag.enabled = flag_in.enabled
+    else:
+        flag.enabled = not flag.enabled
+    db.commit()
+    db.refresh(flag)
+    return flag
 
 
 @router.delete(
@@ -130,6 +137,13 @@ def delete_feature_flag(
     return delete_flag(db=db, flag_id=flag_id)
 
 
+@router.put(
+    "/{flag_id}/rollout",
+    response_model=FlagResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Set flag rollout percentage",
+    description="Configures the deterministic percentage rollout allocation for a feature flag (0-100%).",
+)
 @router.patch(
     "/{flag_id}/rollout",
     response_model=FlagResponse,
@@ -143,7 +157,7 @@ def update_flag_rollout(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Update rollout percentage (requires JWT Bearer authentication)."""
+    """Update rollout percentage (requires Admin JWT Bearer authentication)."""
     flag = get_flag_by_id(db=db, flag_id=flag_id)
     flag.rollout_percentage = rollout_in.rollout_percentage
     db.commit()
@@ -161,12 +175,18 @@ def update_flag_rollout(
 def evaluate_flag(
     request: EvaluationRequest,
     flag_id: int = Path(..., gt=0, description="Unique primary ID of the flag"),
+    environment: Optional[str] = Query(None, description="Optional target environment name override"),
+    environment_id: Optional[int] = Query(None, description="Optional target environment ID override"),
     db: Session = Depends(get_db),
 ):
-    """Evaluate flag for a user (Public/SDK endpoint; does not require auth so client apps can query)."""
+    """Evaluate flag for a user (SDK/trusted service endpoint; does not require admin token)."""
+    target_env = request.environment or environment
+    target_env_id = request.environment_id or environment_id
     return evaluate_feature_flag(
         db=db,
         flag_id=flag_id,
         user_id=request.user_id,
+        environment=target_env,
+        environment_id=target_env_id,
         custom_attributes=request.custom_attributes,
     )

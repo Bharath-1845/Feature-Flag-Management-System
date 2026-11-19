@@ -5,12 +5,18 @@ from app.database.connection import get_db
 from app.models.user import User
 from app.routers.deps import get_current_user
 from app.schemas.auth import (
+    PasswordResetRequest,
     TokenResponse,
     UserLoginRequest,
     UserRegisterRequest,
     UserResponse,
 )
-from app.services.auth_service import authenticate_user, register_user, get_or_create_demo_user
+from app.services.auth_service import (
+    authenticate_user,
+    get_or_create_demo_user,
+    register_user,
+    reset_user_password,
+)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -47,6 +53,8 @@ def demo_login(
         user=user,
     )
 
+
+
 @router.post(
     "/login",
     response_model=TokenResponse,
@@ -64,6 +72,20 @@ def login(
         token_type="bearer",
         user=user,
     )
+
+@router.post(
+    "/forgot-password",
+    status_code=status.HTTP_200_OK,
+    summary="Reset user password",
+    description="Resets password for a registered user account.",
+)
+def forgot_password(
+    request: PasswordResetRequest,
+    db: Session = Depends(get_db),
+):
+    reset_user_password(db, request.email, request.new_password)
+    return {"message": "Password reset successfully. You can now sign in with your new password."}
+
 
 
 @router.get(

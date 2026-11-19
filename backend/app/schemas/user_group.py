@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 
 class UserGroupCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100, description="Unique group identifier name (e.g., 'beta_testers')")
+    name: str = Field(..., min_length=1, max_length=100, description="Unique group identifier name (e.g., 'beta_testers', 'internal_team')")
     description: Optional[str] = Field(default=None, max_length=1000, description="Description of the group")
 
 
@@ -28,7 +28,7 @@ class UserGroupResponse(BaseModel):
     description: Optional[str] = None
     created_at: datetime
     member_count: int = 0
+    members: Optional[List[str]] = Field(default_factory=list, description="List of user IDs in this group")
 
     class Config:
         from_attributes = True
-

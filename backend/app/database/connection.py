@@ -1,11 +1,18 @@
 
 import os
 
+from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-load_dotenv()
+# Load .env from current directory or backend directory
+if not os.getenv("DATABASE_URL"):
+    env_path = Path(__file__).resolve().parent.parent.parent / ".env"
+    if env_path.exists():
+        load_dotenv(dotenv_path=env_path)
+    else:
+        load_dotenv()
 
 
 DATABASE_URL = os.getenv("DATABASE_URL")
